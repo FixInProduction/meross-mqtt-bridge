@@ -12,6 +12,7 @@ A self-hosted Docker bridge between the Meross MSG200 garage door opener and a l
 
 - Bridges the Meross cloud API to your local MQTT broker
 - Supports up to 3 doors (MSG200 channels 1–3)
+- Publishes door changes as soon as Meross pushes them, including wall button, remote, and Meross app use
 - Web GUI for configuration, door control, and live logs
 - Automatic config reload — no restarts needed when you change settings
 - Exponential backoff reconnection for both Meross cloud and MQTT
@@ -89,7 +90,21 @@ Example combined state payload:
 }
 ```
 
-All state topics are configurable per door in the GUI.
+All state topics are configurable per door in the GUI. A door reports `unknown`
+if its state cannot be read from the device.
+
+### When state is published
+
+| Trigger | Notes |
+|---|---|
+| Meross push notification | A door moved by any means; no extra cloud request |
+| `query` on a command topic | Reads the device, then publishes |
+| After an `open` or `close` command | Published about 2 seconds after the command |
+| Background poll | Every `poll_interval` seconds, as a backup for missed pushes |
+| MQTT reconnect | Republishes the last known states |
+
+Subscribers do not need to send `query` on a timer. After a restart, nothing is
+published until the first successful read, so the retained states stay in place.
 
 ## Configuration Reference
 
@@ -110,7 +125,7 @@ Configuration lives in `config/config.yaml` and is managed via the GUI. Manual e
 | `doors[n]` | `command_topic` | — | MQTT topic to subscribe for commands |
 | `doors[n]` | `state_topic` | — | MQTT topic to publish state to |
 | `doors[n]` | `enabled` | `false` | Whether this door is active |
-| `bridge` | `poll_interval` | `300` | Seconds between background state polls |
+| `bridge` | `poll_interval` | `300` | Seconds between backup state polls (door changes also arrive by push) |
 | `bridge` | `reconnect_base_delay` | `30` | Initial reconnect backoff in seconds |
 | `bridge` | `reconnect_max_delay` | `300` | Maximum reconnect backoff in seconds |
 | `bridge` | `log_level` | `INFO` | Logging level (`DEBUG`, `INFO`, `WARNING`) |
