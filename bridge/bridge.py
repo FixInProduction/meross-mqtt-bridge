@@ -20,6 +20,7 @@ import yaml
 import paho.mqtt.client as mqtt
 from meross_iot.http_api import MerossHttpClient
 from meross_iot.manager import MerossManager
+from meross_iot.model.enums import Namespace
 from watchdog.observers import Observer
 from watchdog.events import FileSystemEventHandler
 
@@ -292,21 +293,37 @@ class MerossMQTTBridge:
     async def _update_and_publish(self):
         try:
             await self.garage_device.async_update()
-            for door in self.cfg.get("doors", []):
-                if not door.get("enabled"):
-                    continue
-                ch = door["channel"]
-                try:
-                    is_open = self.garage_device.get_is_open(ch)
-                    self.door_states[ch] = "open" if is_open else "closed"
-                except Exception:
-                    logger.exception("Error reading state for channel %s", ch)
-                    self.door_states[ch] = "unknown"
-
-            await self._publish_states()
-            self._write_door_states_file()
+            await self._refresh_and_publish()
         except Exception:
             logger.exception("Error updating device state")
+
+    async def _refresh_and_publish(self):
+        """Publish door states from the device object's current state."""
+        for door in self.cfg.get("doors", []):
+            if not door.get("enabled"):
+                continue
+            ch = door["channel"]
+            try:
+                is_open = self.garage_device.get_is_open(ch)
+                self.door_states[ch] = "open" if is_open else "closed"
+            except Exception:
+                logger.exception("Error reading state for channel %s", ch)
+                self.door_states[ch] = "unknown"
+
+        await self._publish_states()
+        self._write_door_states_file()
+
+    async def _on_meross_push(self, namespace, data, device_internal_id):
+        """Publish as soon as Meross reports a door change (wall button, remote, app)."""
+        if namespace != Namespace.GARAGE_DOOR_STATE or not self.garage_device:
+            return
+        logger.info("Meross push: %s", data.get("state"))
+        try:
+            # The library has already applied the pushed state to the device
+            # object, so no extra cloud request is needed.
+            await self._refresh_and_publish()
+        except Exception:
+            logger.exception("Error handling Meross push")
 
     async def _publish_states(self):
         if not self.mqtt_connected or not self.mqtt_client:
@@ -377,6 +394,7 @@ class MerossMQTTBridge:
             raise RuntimeError("No Meross MSG200 garage door opener found")
 
         self.garage_device = devices[0]
+        self.garage_device.register_push_notification_handler_coroutine(self._on_meross_push)
         logger.info("Found garage device: %s (UUID: %s)", self.garage_device.name, self.garage_device.uuid)
 
     async def _teardown_meross(self):
