@@ -330,6 +330,10 @@ class MerossMQTTBridge:
             logger.warning("Cannot publish states: MQTT not connected")
             return
 
+        if not self.door_states:
+            # Nothing read from Meross yet (startup): leave the retained states alone.
+            return
+
         for door in self.cfg.get("doors", []):
             if not door.get("enabled"):
                 continue
