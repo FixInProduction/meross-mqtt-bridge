@@ -2,7 +2,7 @@ services:
   bridge:
     build: ./bridge
     container_name: meross-bridge
-    restart: unless-stopped
+    restart: always
     env_file:
       - path: config/.env
         required: false
@@ -20,7 +20,7 @@ services:
   gui:
     build: ./gui
     container_name: meross-gui
-    restart: unless-stopped
+    restart: always
     env_file:
       - path: config/.env
         required: false
